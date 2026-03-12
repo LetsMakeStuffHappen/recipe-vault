@@ -16,11 +16,12 @@ import {
   Plus,
   Video,
   FileText,
+  ClipboardPaste,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 import type { Category, ExtractedRecipe } from "@/types";
 
-type Mode = "choose" | "photo" | "link" | "manual" | "draft";
+type Mode = "choose" | "photo" | "link" | "paste" | "manual" | "draft";
 
 interface Props {
   categories: Category[];
@@ -54,6 +55,7 @@ export default function AddRecipeModal({
   const [notes, setNotes] = useState("");
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [sourceUrl, setSourceUrl] = useState("");
+  const [pastedText, setPastedText] = useState("");
 
   // Multi-image
   const [selectedImages, setSelectedImages] = useState<
@@ -141,6 +143,34 @@ export default function AddRecipeModal({
       applyExtracted(await res.json());
     } catch (err: any) {
       setError(err.message || "לא הצלחתי לקרוא את הקישור");
+      setLoading(false);
+    }
+  };
+
+  // ═══════════ AI TEXT EXTRACTION (PASTE) ═══════════
+  const handlePasteExtract = async () => {
+    if (!pastedText.trim() || pastedText.trim().length < 10) {
+      setError("הטקסט קצר מדי. הדביקי טקסט עם מרכיבים או הוראות הכנה.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+
+    try {
+      const res = await fetch("/api/extract-text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: pastedText.trim() }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "שגיאה בחילוץ מהטקסט");
+      }
+
+      applyExtracted(await res.json());
+    } catch (err: any) {
+      setError(err.message || "לא הצלחתי לעבד את הטקסט");
       setLoading(false);
     }
   };
@@ -304,7 +334,8 @@ export default function AddRecipeModal({
           <h2 className="font-display font-bold text-[24px] text-kitchen-darkBrown flex-1 text-center">
             {mode === "choose" && "הוספת מתכון"}
             {mode === "photo" && "📸 העלאת תמונות"}
-            {mode === "link" && "🔗 קישור / סרטון"}
+            {mode === "link" && "▶️ סרטון יוטיוב / קישור"}
+            {mode === "paste" && "📋 הדבקת טקסט"}
             {mode === "manual" && "✏️ הזנה ידנית"}
             {mode === "draft" && "📋 טיוטה — בדקי ואשרי"}
           </h2>
@@ -345,12 +376,24 @@ export default function AddRecipeModal({
                 },
                 {
                   key: "link",
-                  icon: <Video className="w-8 h-8 text-blue-600" />,
-                  grad: "from-blue-50 to-blue-100",
-                  title: "קישור או סרטון",
-                  desc: "מפייסבוק, יוטיוב, אינסטגרם או אתר",
+                  icon: <Video className="w-8 h-8 text-red-500" />,
+                  grad: "from-red-50 to-red-100",
+                  title: "סרטון יוטיוב / קישור לאתר",
+                  desc: "הדביקי קישור מיוטיוב או מאתר מתכונים",
                   badge: (
-                    <span className="text-[12px] px-2 py-0.5 bg-blue-100 text-blue-600 rounded-full font-semibold">
+                    <span className="text-[12px] px-2 py-0.5 bg-red-100 text-red-500 rounded-full font-semibold">
+                      AI ✨
+                    </span>
+                  ),
+                },
+                {
+                  key: "paste",
+                  icon: <ClipboardPaste className="w-8 h-8 text-violet-600" />,
+                  grad: "from-violet-50 to-violet-100",
+                  title: "הדבקת טקסט",
+                  desc: "העתקתם מתכון? הדביקו את הטקסט והבינה תסדר",
+                  badge: (
+                    <span className="text-[12px] px-2 py-0.5 bg-violet-100 text-violet-600 rounded-full font-semibold">
                       AI ✨
                     </span>
                   ),
@@ -462,8 +505,7 @@ export default function AddRecipeModal({
           {mode === "link" && (
             <div className="space-y-5">
               <p className="text-[20px] text-kitchen-textLight">
-                הדביקי קישור — גם סרטון מיוטיוב, רילס מאינסטגרם, פוסט מפייסבוק
-                או כל אתר מתכונים.
+                הדביקי קישור מיוטיוב או מאתר מתכונים:
               </p>
 
               <div className="flex items-center gap-3 bg-white rounded-2xl border-2 border-vanilla-300 focus-within:border-peach-400 px-4 transition-colors">
@@ -472,16 +514,50 @@ export default function AddRecipeModal({
                   type="url"
                   value={sourceUrl}
                   onChange={(e) => setSourceUrl(e.target.value)}
-                  placeholder="https://..."
+                  placeholder="https://www.youtube.com/watch?v=..."
                   dir="ltr"
                   className="flex-1 py-5 text-[20px] outline-none bg-transparent text-left font-body"
                 />
               </div>
 
+              {/* Supported sources */}
+              <div className="flex flex-wrap gap-2">
+                <span className="text-[14px] px-3 py-1.5 bg-red-50 border border-red-200 rounded-full text-red-600 font-medium">
+                  ▶️ YouTube ✓
+                </span>
+                <span className="text-[14px] px-3 py-1.5 bg-sage-50 border border-sage-200 rounded-full text-sage-700 font-medium">
+                  🌐 אתרי מתכונים ✓
+                </span>
+              </div>
+
+              {/* Instagram / TikTok / Facebook tip */}
+              <div className="p-4 bg-vanilla-100 border-2 border-vanilla-300 rounded-2xl text-kitchen-textLight text-[17px] leading-relaxed">
+                <p className="font-bold text-kitchen-darkBrown mb-1">
+                  💡 אינסטגרם, טיקטוק או פייסבוק?
+                </p>
+                <p>
+                  האתרים האלה חוסמים גישה. במקום זה:
+                </p>
+                <p className="mt-1">
+                  📋 <strong>העתיקו את הכיתוב</strong> → חזרו לכאן → <strong>&quot;הדבקת טקסט&quot;</strong>
+                </p>
+                <p className="mt-1">
+                  📸 או <strong>צלמו מסך</strong> → <strong>&quot;העלאת תמונות&quot;</strong>
+                </p>
+              </div>
+
+              {/* Warning for non-YouTube/non-website URLs */}
+              {sourceUrl.trim() &&
+                /instagram\.com|tiktok\.com|facebook\.com/i.test(sourceUrl) && (
+                  <div className="p-4 bg-red-50 border-2 border-red-200 rounded-2xl text-red-600 text-[17px] flex items-center gap-2">
+                    ⚠️ הקישור הזה לא יעבוד. חזרו אחורה ובחרו &quot;הדבקת טקסט&quot; 📋 או &quot;העלאת תמונות&quot; 📸
+                  </div>
+                )}
+
               <button
                 onClick={handleLinkExtract}
                 disabled={!sourceUrl.trim() || loading}
-                className="w-full py-5 bg-gradient-to-l from-blue-500 to-blue-600 text-white font-display font-bold text-[22px] rounded-2xl disabled:opacity-40 transition-all flex items-center justify-center gap-3"
+                className="w-full py-5 bg-gradient-to-l from-red-500 to-red-600 text-white font-display font-bold text-[22px] rounded-2xl disabled:opacity-40 transition-all flex items-center justify-center gap-3"
               >
                 {loading ? (
                   <>
@@ -492,6 +568,76 @@ export default function AddRecipeModal({
                   <>
                     <Sparkles className="w-6 h-6" />
                     חלצי מתכון
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* ═══════════ MODE: PASTE TEXT ═══════════ */}
+          {mode === "paste" && (
+            <div className="space-y-5">
+              <p className="text-[20px] text-kitchen-textLight">
+                העתקתם מתכון מאינסטגרם, פייסבוק, וואטסאפ או כל מקום אחר?
+                הדביקו את הטקסט כאן — השף החכם יסדר הכל:
+              </p>
+
+              <textarea
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+                placeholder={"הדביקי כאן את הטקסט שהעתקת...\n\nלמשל:\nעוגת שוקולד פאדג׳\n200 גר שוקולד\n3 ביצים\nממיסים שוקולד..."}
+                rows={8}
+                className="w-full px-5 py-4 text-[20px] bg-white rounded-2xl border-2 border-vanilla-300 focus:border-violet-400 outline-none font-body resize-none leading-relaxed"
+                dir="auto"
+              />
+
+              <div className="flex items-center justify-between">
+                <span className="text-[15px] text-kitchen-warmGray">
+                  {pastedText.trim().length > 0
+                    ? `${pastedText.trim().length} תווים`
+                    : ""}
+                </span>
+                {/* Quick paste from clipboard button */}
+                <button
+                  onClick={async () => {
+                    try {
+                      const clip = await navigator.clipboard.readText();
+                      if (clip) setPastedText(clip);
+                    } catch {
+                      // Clipboard API not available or denied
+                    }
+                  }}
+                  className="text-[16px] text-violet-600 font-bold flex items-center gap-1.5 hover:text-violet-700 transition-colors"
+                  style={{ minHeight: "44px" }}
+                >
+                  <ClipboardPaste className="w-5 h-5" />
+                  הדבק מהלוח
+                </button>
+              </div>
+
+              {/* Tip */}
+              <div className="p-4 bg-violet-50 border-2 border-violet-200 rounded-2xl text-kitchen-textLight text-[17px] leading-relaxed">
+                <p className="font-bold text-violet-700 mb-1">💡 טיפ</p>
+                <p>
+                  ראיתם מתכון באינסטגרם, פייסבוק או טיקטוק? לחצו על הכיתוב
+                  מתחת לסרטון, סמנו הכל, העתיקו, וחזרו לכאן להדביק.
+                </p>
+              </div>
+
+              <button
+                onClick={handlePasteExtract}
+                disabled={pastedText.trim().length < 10 || loading}
+                className="w-full py-5 bg-gradient-to-l from-violet-500 to-violet-600 text-white font-display font-bold text-[22px] rounded-2xl disabled:opacity-40 transition-all flex items-center justify-center gap-3"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-7 h-7 animate-spin" />
+                    <span>השף החכם מסדר...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-6 h-6" />
+                    סדרי את המתכון
                   </>
                 )}
               </button>
